@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html>
+<head>
+<title>Quantum Thief</title>
+<style>
+  body { margin: 0; background: #111; }
+  canvas { display: block; margin: auto; background: #222; }
+</style>
+</head>
+<body>
+<canvas id="gameCanvas" width="800" height="600"></canvas>
+<script>
+// ===== Canvas Setup =====
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+
+// ===== Player Setup =====
+const player = {
+    x: 100, y: 100,
+    size: 20,
+    speed: 2,
+    color: "cyan"
+};
+const keys = {};
+
+// ===== Guard Setup =====
+const guard = {
+    x: 500, y: 200,
+    size: 20,
+    speed: 1.5,
+    color: "orange",
+    patrolPoints: [
+        {x: 500, y: 200},
+        {x: 700, y: 200},
+        {x: 700, y: 400},
+        {x: 500, y: 400}
+    ],
+    currentPoint: 0,
+    visionRange: 150,
+    visionAngle: Math.PI / 3, // 60 degrees
+    facingAngle: 0
+};
+
+// ===== Decoy Setup =====
+let decoy = null; // will hold the decoy object if active
+const decoyDuration = 3000; // milliseconds
+const decoyCooldown = 5000; // cooldown before you can place another
+let lastDecoyTime = 0;
+
+// ===== Place Decoy =====
+document.addEventListener('keydown', e => {
+    if (e.key.toLowerCase() === 'q') {
+        const now = Date.now();
+        if (!decoy && now - lastDecoyTime > decoyCooldown) {
+            decoy = {
+                x: player.x,
+                y: player.y,
+                size: player.size,
+                createdAt: now
+            };
+            lastDecoyTime = now;
+        }
+    }
+});
+
+// ===== Walls =====
+const walls = [
+    {x: 200, y: 150, w: 100, h: 300},
+    {x: 400, y: 100, w: 50, h: 150}
+];
+
+// ===== Input Handling =====
+document.addEventListener('keydown', e => keys[e.key] = true);
+document.addEventListener('keyup', e => keys[e.key] = false);
+
+// ===== Player Movement =====
+function movePlayer() {
+    if (keys["w"] || keys["ArrowUp"]) player.y -= player.speed;
+    if (keys["s"] || keys["ArrowDown"]) player.y += player.speed;
+    if (keys["a"] || keys["ArrowLeft"]) player.x -= player.speed;
+    if (keys["d"] || keys["ArrowRight"]) player.x += player.speed;
+}
+
+function updateDecoy() {
+    if (decoy && Date.now() - decoy.createdAt > decoyDuration) {
+        decoy = null;
+    }
+}
+
+// ===== Guard Patrol Movement =====
+function moveGuard() {
+    let target;
+    if (decoy && canSeeTarget(decoy.x, decoy.y)) {
+        target = decoy;
+    } else if (canSeeTarget(player.x, player.y)) {
+        target = player;
+    } else {
+        target = guard.patrolPoints[guard.currentPoint];
+    }
+
+    const dx = target.x - guard.x;
+    const dy = target.y - guard.y;
+    const dist = Math.sqrt(dx*dx + dy*dy);
+
+    guard.facingAngle = Math.atan2(dy, dx);
+
+    if (target === guard.patrolPoints[guard.currentPoint]) {
+        if (dist < 2) {
+            guard.currentPoint = (guard.currentPoint + 1) % guard.patrolPoints.length;
+        } else {
+            guard.x += Math.cos(guard.facingAngle) * guard.speed;
+            guard.y += Math.sin(guard.facingAngle) * guard.speed;
+        }
+    } else {
+        if (dist > 1) {
+            guard.x += Math.cos(guard.facingAngle) * guard.speed * 1.2; // chase faster
+            guard.y += Math.sin(guard.facingAngle) * guard.speed * 1.2;
+        }
+    }
+}
+
+// ===== Vision Detection =====
+function canSeeTarget(tx, ty) {
+    const dx = tx - guard.x;
+    const dy = ty - guard.y;
+    const dist = Math.sqrt(dx*dx + dy*dy);
+    if (dist > guard.visionRange) return false;
+
+    const angleToTarget = Math.atan2(dy, dx);
+    let angleDiff = angleToTarget - guard.facingAngle;
+    angleDiff = (angleDiff + Math.PI * 2) % (Math.PI * 2);
+    if (angleDiff > Math.PI) angleDiff -= Math.PI * 2;
+
+    return Math.abs(angleDiff) < guard.visionAngle / 2;
+}
+
+
+// ===== Drawing Functions =====
+function drawPlayer() {
+    ctx.fillStyle = player.color;
+    ctx.fillRect(player.x - player.size/2, player.y - player.size/2, player.size, player.size);
+}
+
+function drawGuard() {
+    ctx.fillStyle = guard.color;
+    ctx.fillRect(guard.x - guard.size/2, guard.y - guard.size/2, guard.size, guard.size);
+
+    // Vision cone
+    ctx.fillStyle = "rgba(255,165,0,0.2)";
+    ctx.beginPath();
+    ctx.moveTo(guard.x, guard.y);
+    ctx.arc(guard.x, guard.y, guard.visionRange,
+            guard.facingAngle - guard.visionAngle/2,
+            guard.facingAngle + guard.visionAngle/2);
+    ctx.closePath();
+    ctx.fill();
+}
+function drawDecoy() {
+    if (decoy) {
+        ctx.strokeStyle = "cyan";
+        ctx.strokeRect(decoy.x - decoy.size/2, decoy.y - decoy.size/2, decoy.size, decoy.size);
+    }
+}
+function drawWalls() {
+    ctx.fillStyle = "#444";
+    walls.forEach(w => ctx.fillRect(w.x, w.y, w.w, w.h));
+}
+
+// ===== Game Loop =====
+function gameLoop() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    movePlayer();
+    updateDecoy();
+    moveGuard();
+
+    drawWalls();
+    drawPlayer();
+    drawGuard();
+    drawDecoy();
+    
+    if (canSeeTarget(player.x, player.y)) {
+        ctx.fillStyle = "red";
+        ctx.font = "20px Arial";
+        ctx.fillText("Spotted!", 10, 20);
+    }
+
+    requestAnimationFrame(gameLoop);
+}
+
+gameLoop();
+</script>
+</body>
+</html>
